@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Flag Frenzy — Live Flag Trivia</title>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+  :root {
+    --bg: #0f1023; --card: #1c1e3a; --accent: #7c5cff; --accent2: #ff5c8a;
+    --green: #2ecc71; --red: #e74c3c; --yellow: #f1c40f; --blue: #3498db;
+    --text: #f0f0fa; --muted: #9a9ab8;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh;
+    background-image: radial-gradient(circle at 20% 10%, #24164d 0%, transparent 50%),
+                      radial-gradient(circle at 80% 90%, #3a1140 0%, transparent 50%);
+  }
+  .screen { display: none; min-height: 100vh; padding: 24px; flex-direction: column; align-items: center; justify-content: center; gap: 20px; text-align: center; }
+  .screen.active { display: flex; }
+  h1 { font-size: clamp(2rem, 6vw, 3.5rem); background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+  h2 { font-size: clamp(1.3rem, 4vw, 2rem); }
+  .card { background: var(--card); border-radius: 18px; padding: 28px; box-shadow: 0 10px 40px rgba(0,0,0,.4); max-width: 560px; width: 100%; }
+  .btn {
+    border: none; border-radius: 14px; padding: 16px 32px; font-size: 1.15rem; font-weight: 700;
+    cursor: pointer; color: white; background: linear-gradient(90deg, var(--accent), var(--accent2));
+    transition: transform .1s, opacity .2s; width: 100%;
+  }
+  .btn:active { transform: scale(.97); }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn.secondary { background: #33355e; }
+  input, select {
+    width: 100%; padding: 16px; border-radius: 12px; border: 2px solid #33355e;
+    background: #14152c; color: var(--text); font-size: 1.2rem; text-align: center; outline: none;
+  }
+  input:focus { border-color: var(--accent); }
+  .code-display { font-size: clamp(2.5rem, 10vw, 4rem); letter-spacing: .3em; font-weight: 800; color: var(--yellow); }
+  #qrcode { background: white; padding: 14px; border-radius: 14px; display: inline-block; }
+  .player-chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 700px; }
+  .chip { background: var(--card); border: 1px solid #33355e; padding: 8px 16px; border-radius: 999px; font-weight: 600; animation: pop .25s; }
+  @keyframes pop { from { transform: scale(0); } to { transform: scale(1); } }
+  .flag-img { width: min(90vw, 420px); border-radius: 10px; box-shadow: 0 8px 30px rgba(0,0,0,.5); border: 1px solid #33355e; }
+  .options { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; max-width: 640px; }
+  @media (max-width: 480px) { .options { grid-template-columns: 1fr; } }
+  .opt {
+    border: none; border-radius: 14px; padding: 20px 12px; font-size: 1.1rem; font-weight: 700;
+    color: white; cursor: pointer; transition: transform .1s, filter .2s, opacity .3s; min-height: 64px;
+  }
+  .opt:active { transform: scale(.97); }
+  .opt.c0 { background: var(--red); } .opt.c1 { background: var(--blue); }
+  .opt.c2 { background: var(--yellow); color: #222; } .opt.c3 { background: var(--green); }
+  .opt.dim { opacity: .25; }
+  .opt.correct { outline: 4px solid white; }
+  .timer-bar { height: 12px; width: 100%; max-width: 640px; background: #33355e; border-radius: 999px; overflow: hidden; }
+  .timer-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); border-radius: 999px; transition: width .2s linear; }
+  .big-timer { font-size: 3rem; font-weight: 800; color: var(--yellow); }
+  .leaderboard { width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: 8px; }
+  .lb-row { display: flex; justify-content: space-between; align-items: center; background: var(--card); border-radius: 12px; padding: 12px 18px; font-weight: 600; }
+  .lb-row .rank { color: var(--muted); margin-right: 12px; }
+  .lb-row.me { border: 2px solid var(--accent); }
+  .muted { color: var(--muted); }
+  .result-big { font-size: 4rem; }
+  .podium { display: flex; align-items: flex-end; gap: 12px; margin-top: 12px; }
+  .podium .col { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .podium .bar { width: clamp(70px, 20vw, 110px); border-radius: 10px 10px 0 0; background: linear-gradient(180deg, var(--accent), #4a3aa0); display: flex; align-items: flex-start; justify-content: center; padding-top: 8px; font-size: 1.6rem; font-weight: 800; }
+  .podium .p1 .bar { height: 160px; background: linear-gradient(180deg, #ffd700, #b8860b); color: #222; }
+  .podium .p2 .bar { height: 115px; background: linear-gradient(180deg, #cfcfcf, #8a8a8a); color: #222; }
+  .podium .p3 .bar { height: 85px; background: linear-gradient(180deg, #cd7f32, #8b5a2b); }
+  .podium .name { font-weight: 700; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row { display: flex; gap: 10px; width: 100%; max-width: 560px; }
+  .stat { font-size: 1.2rem; font-weight: 700; }
+  .config-error { background: #4d1a1a; border: 1px solid var(--red); border-radius: 12px; padding: 18px; max-width: 560px; text-align: left; line-height: 1.5; }
+  code { background: #14152c; padding: 2px 6px; border-radius: 6px; font-size: .9em; }
+</style>
+</head>
+<body>
+
+<!-- ============ HOME ============ -->
+<div class="screen active" id="s-home">
+  <h1>🌍 Flag Frenzy</h1>
+  <p class="muted">Live multiplayer flag trivia — up to 60 players</p>
+  <div class="card" style="display:flex; flex-direction:column; gap:14px;">
+    <button class="btn" onclick="showJoin()">📱 Join a game</button>
+    <button class="btn secondary" onclick="showHostSetup()">🎤 Host a game</button>
+  </div>
+  <div class="config-error" id="config-warning" style="display:none;">
+    <strong>⚠️ Firebase not configured.</strong><br>
+    Open <code>index.html</code> and paste your Firebase config into the
+    <code>FIREBASE_CONFIG</code> object near the top of the script. See README for the 2-minute setup.
+  </div>
+</div>
+
+<!-- ============ HOST SETUP ============ -->
+<div class="screen" id="s-host-setup">
+  <h2>🎤 Host a game</h2>
+  <div class="card" style="display:flex; flex-direction:column; gap:14px;">
+    <label class="muted">Number of questions</label>
+    <select id="num-questions">
+      <option value="10">10 questions</option>
+      <option value="15" selected>15 questions</option>
+      <option value="20">20 questions</option>
+    </select>
+    <label class="muted">Seconds per question</label>
+    <select id="q-seconds">
+      <option value="10">10 seconds</option>
+      <option value="15" selected>15 seconds</option>
+      <option value="20">20 seconds</option>
+    </select>
+    <button class="btn" onclick="createGame()">Create game</button>
+    <button class="btn secondary" onclick="show('s-home')">Back</button>
+  </div>
+</div>
+
+<!-- ============ HOST LOBBY ============ -->
+<div class="screen" id="s-host-lobby">
+  <h2>Scan to join!</h2>
+  <div id="qrcode"></div>
+  <div>
+    <div class="muted">or go to <span id="join-url" style="color:var(--text); font-weight:600;"></span> and enter code</div>
+    <div class="code-display" id="lobby-code"></div>
+  </div>
+  <div class="stat"><span id="player-count">0</span> players joined</div>
+  <div class="player-chips" id="lobby-players"></div>
+  <div class="row">
+    <button class="btn" id="btn-start" onclick="startGame()" disabled>Start game ▶</button>
+  </div>
+</div>
+
+<!-- ============ HOST QUESTION ============ -->
+<div class="screen" id="s-host-question">
+  <div class="stat muted">Question <span id="h-qnum"></span></div>
+  <div class="big-timer" id="h-timer"></div>
+  <img class="flag-img" id="h-flag" alt="flag">
+  <div class="options" id="h-options"></div>
+  <div class="timer-bar"><div class="timer-fill" id="h-timer-fill"></div></div>
+  <div class="stat"><span id="h-answer-count">0</span> / <span id="h-total-players">0</span> answered</div>
+</div>
+
+<!-- ============ HOST REVEAL ============ -->
+<div class="screen" id="s-host-reveal">
+  <h2 id="h-reveal-title"></h2>
+  <img class="flag-img" id="h-reveal-flag" alt="flag" style="width:min(60vw,280px);">
+  <div class="stat" id="h-reveal-stats"></div>
+  <h2 style="margin-top:10px;">🏆 Top 5</h2>
+  <div class="leaderboard" id="h-leaderboard"></div>
+  <div class="row">
+    <button class="btn" id="btn-next" onclick="nextQuestion()">Next question ▶</button>
+  </div>
+</div>
+
+<!-- ============ HOST PODIUM ============ -->
+<div class="screen" id="s-host-end">
+  <h1>🎉 Final Results</h1>
+  <div class="podium" id="podium"></div>
+  <div class="leaderboard" id="h-final-board" style="margin-top:16px;"></div>
+  <button class="btn secondary" style="max-width:300px;" onclick="location.href=location.pathname">New game</button>
+</div>
+
+<!-- ============ PLAYER JOIN ============ -->
+<div class="screen" id="s-join">
+  <h1>🌍 Flag Frenzy</h1>
+  <div class="card" style="display:flex; flex-direction:column; gap:14px;">
+    <input id="join-code" placeholder="GAME CODE" maxlength="4" autocomplete="off" style="text-transform:uppercase;">
+    <input id="join-name" placeholder="Your nickname" maxlength="16" autocomplete="off">
+    <button class="btn" onclick="joinGame()">Join ▶</button>
+    <div class="muted" id="join-error" style="color:var(--red);"></div>
+  </div>
+</div>
+
+<!-- ============ PLAYER LOBBY ============ -->
+<div class="screen" id="s-player-lobby">
+  <h2>You're in! 🎉</h2>
+  <div class="card">
+    <div class="stat" id="p-my-name"></div>
+    <p class="muted" style="margin-top:8px;">Waiting for the host to start…</p>
+  </div>
+  <div class="stat"><span id="p-player-count">0</span> players in lobby</div>
+</div>
+
+<!-- ============ PLAYER QUESTION ============ -->
+<div class="screen" id="s-player-question">
+  <div class="stat muted">Question <span id="p-qnum"></span></div>
+  <div class="big-timer" id="p-timer"></div>
+  <img class="flag-img" id="p-flag" alt="flag" style="width:min(80vw,320px);">
+  <div class="options" id="p-options"></div>
+</div>
+
+<!-- ============ PLAYER WAITING (answered) ============ -->
+<div class="screen" id="s-player-waiting">
+  <div class="result-big">⏳</div>
+  <h2>Answer locked in!</h2>
+  <p class="muted">Waiting for everyone else…</p>
+</div>
+
+<!-- ============ PLAYER REVEAL ============ -->
+<div class="screen" id="s-player-reveal">
+  <div class="result-big" id="p-result-emoji"></div>
+  <h2 id="p-result-title"></h2>
+  <div class="stat" id="p-result-points"></div>
+  <div class="card">
+    <div class="stat">Score: <span id="p-total-score">0</span></div>
+    <div class="muted" id="p-rank"></div>
+  </div>
+</div>
+
+<!-- ============ PLAYER END ============ -->
+<div class="screen" id="s-player-end">
+  <div class="result-big" id="p-end-emoji">🏁</div>
+  <h2 id="p-end-title"></h2>
+  <div class="card">
+    <div class="stat">Final score: <span id="p-final-score"></span></div>
+    <div class="stat" id="p-final-rank"></div>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+   PASTE YOUR FIREBASE CONFIG HERE  (see README.md — takes 2 minutes)
+   ================================================================== */
+const FIREBASE_CONFIG = {
+  apiKey: "PASTE_YOUR_API_KEY",
+  authDomain: "your-project.firebaseapp.com",
+  databaseURL: "https://your-project-default-rtdb.firebaseio.com",
+  projectId: "your-project",
+};
+/* ================================================================== */
+
+// ---------- Country data (ISO2 code -> name) ----------
+const COUNTRIES = [
+  ["fr","France"],["de","Germany"],["it","Italy"],["es","Spain"],["pt","Portugal"],
+  ["gb","United Kingdom"],["ie","Ireland"],["nl","Netherlands"],["be","Belgium"],["ch","Switzerland"],
+  ["at","Austria"],["se","Sweden"],["no","Norway"],["dk","Denmark"],["fi","Finland"],
+  ["is","Iceland"],["pl","Poland"],["cz","Czechia"],["sk","Slovakia"],["hu","Hungary"],
+  ["ro","Romania"],["bg","Bulgaria"],["gr","Greece"],["tr","Türkiye"],["ua","Ukraine"],
+  ["hr","Croatia"],["rs","Serbia"],["si","Slovenia"],["al","Albania"],["ee","Estonia"],
+  ["lv","Latvia"],["lt","Lithuania"],["us","United States"],["ca","Canada"],["mx","Mexico"],
+  ["br","Brazil"],["ar","Argentina"],["cl","Chile"],["co","Colombia"],["pe","Peru"],
+  ["ve","Venezuela"],["uy","Uruguay"],["py","Paraguay"],["bo","Bolivia"],["ec","Ecuador"],
+  ["cu","Cuba"],["jm","Jamaica"],["ht","Haiti"],["do","Dominican Republic"],["pa","Panama"],
+  ["cr","Costa Rica"],["gt","Guatemala"],["cn","China"],["jp","Japan"],["kr","South Korea"],
+  ["in","India"],["pk","Pakistan"],["bd","Bangladesh"],["lk","Sri Lanka"],["np","Nepal"],
+  ["th","Thailand"],["vn","Vietnam"],["ph","Philippines"],["id","Indonesia"],["my","Malaysia"],
+  ["sg","Singapore"],["mm","Myanmar"],["kh","Cambodia"],["la","Laos"],["mn","Mongolia"],
+  ["kz","Kazakhstan"],["uz","Uzbekistan"],["af","Afghanistan"],["ir","Iran"],["iq","Iraq"],
+  ["sa","Saudi Arabia"],["ae","United Arab Emirates"],["qa","Qatar"],["kw","Kuwait"],["om","Oman"],
+  ["ye","Yemen"],["jo","Jordan"],["lb","Lebanon"],["il","Israel"],["sy","Syria"],
+  ["eg","Egypt"],["ma","Morocco"],["dz","Algeria"],["tn","Tunisia"],["ly","Libya"],
+  ["ng","Nigeria"],["gh","Ghana"],["ke","Kenya"],["et","Ethiopia"],["tz","Tanzania"],
+  ["ug","Uganda"],["za","South Africa"],["zw","Zimbabwe"],["zm","Zambia"],["mz","Mozambique"],
+  ["ao","Angola"],["cm","Cameroon"],["ci","Ivory Coast"],["sn","Senegal"],["ml","Mali"],
+  ["so","Somalia"],["sd","Sudan"],["rw","Rwanda"],["mg","Madagascar"],["cd","DR Congo"],
+  ["au","Australia"],["nz","New Zealand"],["fj","Fiji"],["pg","Papua New Guinea"],["ws","Samoa"],
+  ["ru","Russia"],["by","Belarus"],["ge","Georgia"],["am","Armenia"],["az","Azerbaijan"],
+];
+const flagUrl = (code, w) => `https://flagcdn.com/w${w||640}/${code}.png`;
+
+// ---------- Firebase init ----------
+let db = null, serverOffset = 0;
+const configured = FIREBASE_CONFIG.apiKey && !FIREBASE_CONFIG.apiKey.startsWith("PASTE");
+if (configured) {
+  firebase.initializeApp(FIREBASE_CONFIG);
+  db = firebase.database();
+  db.ref(".info/serverTimeOffset").on("value", s => serverOffset = s.val() || 0);
+} else {
+  document.getElementById("config-warning").style.display = "block";
+}
+const now = () => Date.now() + serverOffset;
+
+// ---------- Helpers ----------
+const $ = id => document.getElementById(id);
+function show(id) {
+  document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
+  $(id).classList.add("active");
+}
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function randCode() { const c = "ABCDEFGHJKLMNPQRSTUVWXYZ"; let s = ""; for (let i = 0; i < 4; i++) s += c[Math.floor(Math.random() * c.length)]; return s; }
+function esc(s) { const d = document.createElement("div"); d.textContent = s; return d.innerHTML; }
+function needConfig() { if (!configured) { alert("Firebase isn't configured yet — see the README."); return true; } return false; }
+
+// ---------- Question generation ----------
+function generateQuestions(n) {
+  const pool = shuffle([...COUNTRIES]).slice(0, n);
+  return pool.map(([code, name]) => {
+    const wrong = shuffle(COUNTRIES.filter(c => c[0] !== code)).slice(0, 3).map(c => c[1]);
+    const options = shuffle([name, ...wrong]);
+    return { flag: code, options, correct: options.indexOf(name) };
+  });
+}
+
+// ================================================================
+// HOST
+// ================================================================
+let gameCode = null, gameRef = null, questions = [], qSeconds = 15;
+let hostTimerInt = null, hostAutoRevealTO = null, currentQ = -1, revealed = false;
+
+function showHostSetup() { if (needConfig()) return; show("s-host-setup"); }
+function showJoin() { if (needConfig()) return; show("s-join"); }
+
+async function createGame() {
+  const n = parseInt($("num-questions").value);
+  qSeconds = parseInt($("q-seconds").value);
+  questions = generateQuestions(n);
+  gameCode = randCode();
+  gameRef = db.ref("games/" + gameCode);
+  await gameRef.set({
+    createdAt: firebase.database.ServerValue.TIMESTAMP,
+    state: "lobby", qIndex: -1, qSeconds,
+    questions,
+  });
+  // QR + lobby UI
+  const joinLink = location.origin + location.pathname + "?join=" + gameCode;
+  $("qrcode").innerHTML = "";
+  new QRCode($("qrcode"), { text: joinLink, width: 220, height: 220 });
+  $("join-url").textContent = location.host + location.pathname.replace(/index\.html$/, "");
+  $("lobby-code").textContent = gameCode;
+  gameRef.child("players").on("value", s => {
+    const players = s.val() || {};
+    const names = Object.values(players).map(p => p.name);
+    $("player-count").textContent = names.length;
+    $("lobby-players").innerHTML = names.map(n => `<span class="chip">${esc(n)}</span>`).join("");
+    $("btn-start").disabled = names.length === 0;
+  });
+  show("s-host-lobby");
+}
+
+function startGame() { nextQuestion(); }
+
+async function nextQuestion() {
+  currentQ++;
+  if (currentQ >= questions.length) return endGame();
+  revealed = false;
+  await gameRef.update({
+    state: "question", qIndex: currentQ,
+    qStart: firebase.database.ServerValue.TIMESTAMP,
+  });
+  renderHostQuestion();
+}
+
+function renderHostQuestion() {
+  const q = questions[currentQ];
+  $("h-qnum").textContent = (currentQ + 1) + " / " + questions.length;
+  $("h-flag").src = flagUrl(q.flag, 640);
+  $("h-options").innerHTML = q.options.map((o, i) => `<button class="opt c${i}" disabled>${esc(o)}</button>`).join("");
+  $("h-answer-count").textContent = "0";
+  show("s-host-question");
+
+  // countdown driven by DB qStart for fairness
+  gameRef.child("qStart").once("value").then(s => {
+    const start = s.val();
+    clearInterval(hostTimerInt);
+    hostTimerInt = setInterval(() => {
+      const remain = Math.max(0, qSeconds - (now() - start) / 1000);
+      $("h-timer").textContent = Math.ceil(remain);
+      $("h-timer-fill").style.width = (remain / qSeconds * 100) + "%";
+      if (remain <= 0) { clearInterval(hostTimerInt); reveal(); }
+    }, 200);
+  });
+
+  // watch answers; auto-reveal when everyone has answered
+  const ansRef = gameRef.child("answers/" + currentQ);
+  ansRef.on("value", async s => {
+    const count = s.numChildren();
+    $("h-answer-count").textContent = count;
+    const ps = await gameRef.child("players").once("value");
+    const total = ps.numChildren();
+    $("h-total-players").textContent = total;
+    if (total > 0 && count >= total) { ansRef.off(); reveal(); }
+  });
+}
+
+async function reveal() {
+  if (revealed) return; revealed = true;
+  clearInterval(hostTimerInt);
+  gameRef.child("answers/" + currentQ).off();
+  await gameRef.update({ state: "reveal" });
+
+  const q = questions[currentQ];
+  $("h-reveal-title").textContent = "It was " + q.options[q.correct] + "!";
+  $("h-reveal-flag").src = flagUrl(q.flag, 320);
+
+  const ansSnap = await gameRef.child("answers/" + currentQ).once("value");
+  const answers = ansSnap.val() || {};
+  const correctCount = Object.values(answers).filter(a => a.choice === q.correct).length;
+  $("h-reveal-stats").textContent = `✅ ${correctCount} of ${Object.keys(answers).length} answered correctly`;
+  $("btn-next").textContent = currentQ + 1 >= questions.length ? "Show final results 🏆" : "Next question ▶";
+
+  // give player clients a moment to write their scores, then render leaderboard
+  setTimeout(async () => {
+    const board = await getLeaderboard();
+    $("h-leaderboard").innerHTML = board.slice(0, 5).map((p, i) =>
+      `<div class="lb-row"><span><span class="rank">#${i + 1}</span>${esc(p.name)}</span><span>${p.score}</span></div>`
+    ).join("");
+  }, 1200);
+  show("s-host-reveal");
+}
+
+async function getLeaderboard() {
+  const s = await gameRef.child("players").once("value");
+  const players = s.val() || {};
+  return Object.entries(players)
+    .map(([id, p]) => ({ id, name: p.name, score: p.score || 0 }))
+    .sort((a, b) => b.score - a.score);
+}
+
+async function endGame() {
+  await gameRef.update({ state: "end" });
+  const board = await getLeaderboard();
+  const medals = ["🥇", "🥈", "🥉"];
+  const order = [1, 0, 2]; // 2nd, 1st, 3rd visual order
+  $("podium").innerHTML = order.filter(i => board[i]).map(i => {
+    const p = board[i];
+    return `<div class="col p${i + 1}"><div class="name">${esc(p.name)}</div><div class="muted">${p.score}</div><div class="bar">${medals[i]}</div></div>`;
+  }).join("");
+  $("h-final-board").innerHTML = board.slice(3, 10).map((p, i) =>
+    `<div class="lb-row"><span><span class="rank">#${i + 4}</span>${esc(p.name)}</span><span>${p.score}</span></div>`
+  ).join("");
+  show("s-host-end");
+}
+
+// ================================================================
+// PLAYER
+// ================================================================
+let pCode = null, pRef = null, pId = null, pName = null;
+let pQuestions = null, pSeconds = 15, pTimerInt = null;
+let myAnswer = null, myAnswerMs = null, scoredQ = -1;
+
+async function joinGame() {
+  const code = $("join-code").value.trim().toUpperCase();
+  const name = $("join-name").value.trim();
+  const err = $("join-error");
+  err.textContent = "";
+  if (code.length !== 4) { err.textContent = "Enter the 4-letter game code."; return; }
+  if (!name) { err.textContent = "Pick a nickname!"; return; }
+
+  const gref = db.ref("games/" + code);
+  const snap = await gref.once("value");
+  if (!snap.exists()) { err.textContent = "Game not found — check the code."; return; }
+  const g = snap.val();
+
+  pCode = code; pRef = gref; pName = name;
+  pQuestions = g.questions; pSeconds = g.qSeconds || 15;
+
+  // rejoin support: keep same player id per game in this browser tab session
+  const saved = sessionStorage.getItem("ff-" + code);
+  if (saved && g.players && g.players[saved]) {
+    pId = saved;
+    await pRef.child("players/" + pId + "/name").set(name);
+  } else {
+    const newRef = pRef.child("players").push();
+    pId = newRef.key;
+    await newRef.set({ name, score: 0, joinedAt: firebase.database.ServerValue.TIMESTAMP });
+    sessionStorage.setItem("ff-" + code, pId);
+  }
+  $("p-my-name").textContent = name;
+
+  pRef.child("players").on("value", s => $("p-player-count").textContent = s.numChildren());
+
+  // main state machine
+  pRef.on("value", s => {
+    const g2 = s.val();
+    if (!g2) return;
+    pQuestions = g2.questions;
+    handlePlayerState(g2);
+  });
+}
+
+function handlePlayerState(g) {
+  if (g.state === "lobby") { show("s-player-lobby"); return; }
+  if (g.state === "question") { renderPlayerQuestion(g); return; }
+  if (g.state === "reveal") { renderPlayerReveal(g); return; }
+  if (g.state === "end") { renderPlayerEnd(g); return; }
+}
+
+let renderedQ = -1;
+function renderPlayerQuestion(g) {
+  if (renderedQ === g.qIndex) return; // already showing this question
+  renderedQ = g.qIndex;
+  myAnswer = null; myAnswerMs = null;
+  const q = g.questions[g.qIndex];
+  $("p-qnum").textContent = (g.qIndex + 1) + " / " + g.questions.length;
+  $("p-flag").src = flagUrl(q.flag, 320);
+  $("p-options").innerHTML = q.options.map((o, i) =>
+    `<button class="opt c${i}" onclick="submitAnswer(${g.qIndex}, ${i})">${esc(o)}</button>`).join("");
+  show("s-player-question");
+
+  clearInterval(pTimerInt);
+  pTimerInt = setInterval(() => {
+    const remain = Math.max(0, pSeconds - (now() - g.qStart) / 1000);
+    $("p-timer").textContent = Math.ceil(remain);
+    if (remain <= 0) clearInterval(pTimerInt);
+  }, 200);
+}
+
+async function submitAnswer(qIdx, choice) {
+  if (myAnswer !== null) return;
+  myAnswer = choice;
+  const gSnap = await pRef.child("qStart").once("value");
+  myAnswerMs = now() - gSnap.val();
+  await pRef.child(`answers/${qIdx}/${pId}`).set({ choice, ms: myAnswerMs });
+  clearInterval(pTimerInt);
+  show("s-player-waiting");
+}
+
+async function renderPlayerReveal(g) {
+  clearInterval(pTimerInt);
+  const qIdx = g.qIndex;
+  const q = g.questions[qIdx];
+  const correct = myAnswer !== null && myAnswer === q.correct;
+
+  // score once per question
+  if (scoredQ !== qIdx) {
+    scoredQ = qIdx;
+    let gained = 0;
+    if (correct) {
+      const frac = Math.max(0, 1 - (myAnswerMs / 1000) / pSeconds);
+      gained = 500 + Math.round(500 * frac);
+    }
+    if (gained > 0) {
+      await pRef.child("players/" + pId + "/score").transaction(s => (s || 0) + gained);
+    }
+    $("p-result-emoji").textContent = myAnswer === null ? "😴" : (correct ? "🎉" : "😬");
+    $("p-result-title").textContent = myAnswer === null ? "Too slow!" : (correct ? "Correct!" : "Wrong — it was " + q.options[q.correct]);
+    $("p-result-points").textContent = gained > 0 ? "+" + gained + " points" : "+0 points";
+  }
+
+  // show my total + rank
+  const s = await pRef.child("players").once("value");
+  const board = Object.entries(s.val() || {}).map(([id, p]) => ({ id, score: p.score || 0 })).sort((a, b) => b.score - a.score);
+  const me = board.find(p => p.id === pId);
+  const rank = board.findIndex(p => p.id === pId) + 1;
+  $("p-total-score").textContent = me ? me.score : 0;
+  $("p-rank").textContent = "You're in place #" + rank + " of " + board.length;
+  show("s-player-reveal");
+}
+
+async function renderPlayerEnd(g) {
+  const s = await pRef.child("players").once("value");
+  const board = Object.entries(s.val() || {}).map(([id, p]) => ({ id, name: p.name, score: p.score || 0 })).sort((a, b) => b.score - a.score);
+  const rank = board.findIndex(p => p.id === pId) + 1;
+  const me = board[rank - 1];
+  $("p-final-score").textContent = me ? me.score : 0;
+  $("p-final-rank").textContent = "You finished #" + rank + " of " + board.length + "!";
+  $("p-end-emoji").textContent = rank === 1 ? "👑" : rank <= 3 ? "🏆" : "🏁";
+  $("p-end-title").textContent = rank === 1 ? "Champion!" : rank <= 3 ? "Podium finish!" : "Thanks for playing!";
+  show("s-player-end");
+}
+
+// ---------- Deep link: ?join=CODE ----------
+const urlCode = new URLSearchParams(location.search).get("join");
+if (urlCode && configured) {
+  $("join-code").value = urlCode.toUpperCase();
+  show("s-join");
+  $("join-name").focus();
+}
+</script>
+</body>
+</html>
